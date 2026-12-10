@@ -33,7 +33,7 @@ Usage: ddev-tailnet-proxy <command>
 
 Commands:
   refresh                   Discover running DDEV projects and update proxying.
-  status                    Show the node name, projects, and systemd state.
+  status                    Show the node name and the exposed running projects.
   config set-node-dns NAME  Override the Tailscale DNS name for this node.
   config unset-node-dns     Use the DNS name from `tailscale status --json`.
   config show               Show effective configuration.
@@ -287,11 +287,11 @@ refresh() {
   apply_tailscale_serve "$active_file"
   {
     printf 'Node DNS: %s\n' "$(node_dns)"
-    if [[ -s $PORTS_FILE ]]; then
+    if [[ -s $active_file ]]; then
       printf '\n%-28s %-6s %s\n' PROJECT PORT URL
-      awk -F '\t' -v node="$(node_dns)" '{ printf "%-28s %-6s https://%s:%s/\n", $1, $2, node, $2 }' "$PORTS_FILE"
+      sort "$active_file" | awk -F '\t' -v node="$(node_dns)" '{ printf "%-28s %-6s https://%s:%s/\n", $1, $2, node, $2 }'
     else
-      printf '\nNo project ports are allocated.\n'
+      printf '\nNo running projects are exposed.\n'
     fi
   } > "$STATUS_FILE"
   chmod 644 "$STATUS_FILE"
