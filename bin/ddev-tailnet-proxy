@@ -143,6 +143,15 @@ running_projects() {
     awk 'NF && $0 ~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { print }' | sort -u
 }
 
+# Extra router ports of a project, from the HTTPS_EXPOSE variable of its web
+# container: "443:80,8026:8025,5173:5173" gives 8026 and 5173. Port 443 is the
+# main site; the others are Mailpit and web_extra_exposed_ports, such as Vite.
+project_extra_ports() {
+  docker inspect "ddev-$1-web" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null |
+    awk -F '=' '$1 == "HTTPS_EXPOSE" { print substr($0, length($1) + 2) }' | tr ',' '\n' |
+    awk -F ':' '$1 ~ /^[1-9][0-9]{0,4}$/ && $1 <= 65535 && $1 != 443 { print $1 }' | sort -un
+}
+
 project_port() { awk -F '\t' -v project="$1" '$1 == project { print $2; exit }' "$PORTS_FILE"; }
 
 replace_project_port() {
@@ -168,26 +177,77 @@ ensure_project_port() {
   printf '%s\n' "$port"
 }
 
+# The active file has one line per exposed port: "project<TAB>port" for the
+# main site and "project:extra<TAB>port" for an extra router port.
 generate_nginx_config() {
   local public_dns=$1 active_file=$2 output=$3
+  local key port project extra host main_port
+  local -a projects=()
+  mapfile -t projects < <(awk -F '\t' '$1 !~ /:/ { print $1 }' "$active_file" | sort -u)
   {
     # shellcheck disable=SC2016 # Nginx variables must remain literal in generated configuration.
-    printf 'events {}\nhttp {\n  resolver 127.0.0.11 ipv6=off valid=10s;\n\n  map $server_port $ddev_host {\n'
-    while IFS=$'\t' read -r project port; do
-      printf '    %s %s.ddev.site;\n' "$port" "$project"
+    printf 'events {}\nhttp {\n  resolver 127.0.0.11 ipv6=off valid=10s;\n\n'
+    # shellcheck disable=SC2016
+    printf '  map $http_upgrade $connection_upgrade {\n    default upgrade;\n    %s close;\n  }\n\n' "''"
+
+    # shellcheck disable=SC2016
+    printf '  map $server_port $ddev_upstream_port {\n'
+    while IFS=$'\t' read -r key port; do
+      if [[ $key == *:* ]]; then printf '    %s %s;\n' "$port" "${key##*:}"; else printf '    %s 443;\n' "$port"; fi
     done < "$active_file"
-    printf '  }\n\n  server {\n'
-    while IFS=$'\t' read -r _ port; do printf '    listen %s;\n' "$port"; done < "$active_file"
-    cat <<EOF
+    printf '  }\n\n'
+
+    # shellcheck disable=SC2016
+    printf '  map $server_port $ddev_host_header {\n'
+    while IFS=$'\t' read -r key port; do
+      if [[ $key == *:* ]]; then printf '    %s %s.ddev.site:%s;\n' "$port" "${key%%:*}" "${key##*:}"; else printf '    %s %s.ddev.site;\n' "$port" "$key"; fi
+    done < "$active_file"
+    printf '  }\n\n'
+
+    # Browsers send the public origin. DDEV applications and Vite only trust
+    # their own origin: send it upstream, and turn the CORS answer back.
+    # shellcheck disable=SC2016
+    printf '  map $http_origin $ddev_origin {\n    default $http_origin;\n'
+    while IFS=$'\t' read -r key port; do
+      if [[ $key == *:* ]]; then host="${key%%:*}.ddev.site:${key##*:}"; else host="$key.ddev.site"; fi
+      printf '    "https://%s:%s" "https://%s";\n' "$public_dns" "$port" "$host"
+    done < "$active_file"
+    printf '  }\n\n'
+
+    # shellcheck disable=SC2016
+    printf '  map $upstream_http_access_control_allow_origin $public_allow_origin {\n    default $upstream_http_access_control_allow_origin;\n'
+    while IFS=$'\t' read -r key port; do
+      if [[ $key == *:* ]]; then host="${key%%:*}.ddev.site:${key##*:}"; else host="$key.ddev.site"; fi
+      printf '    "https://%s" "https://%s:%s";\n' "$host" "$public_dns" "$port"
+    done < "$active_file"
+    printf '  }\n'
+
+    for project in "${projects[@]}"; do
+      host="$project.ddev.site"
+      main_port=$(awk -F '\t' -v key="$project" '$1 == key { print $2; exit }' "$active_file")
+      local -a extras=()
+      mapfile -t extras < <(awk -F '\t' -v prefix="$project:" 'index($1, prefix) == 1 { print substr($1, length(prefix) + 1) "\t" $2 }' "$active_file")
+      printf '\n  server {\n    listen %s;\n' "$main_port"
+      for extra in "${extras[@]}"; do printf '    listen %s;\n' "${extra#*$'\t'}"; done
+      cat <<EOF
 
     location / {
       set \$ddev_router ddev-router;
-      proxy_pass https://\$ddev_router:443;
+      proxy_pass https://\$ddev_router:\$ddev_upstream_port;
       proxy_ssl_server_name on;
-      proxy_ssl_name \$ddev_host;
+      proxy_ssl_name $host;
       proxy_ssl_verify off;
-      proxy_set_header Host \$ddev_host;
+      proxy_set_header Host \$ddev_host_header;
+      proxy_set_header Origin \$ddev_origin;
       proxy_set_header Accept-Encoding "";
+
+      # Vite HMR and other development servers use WebSockets.
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade \$http_upgrade;
+      proxy_set_header Connection \$connection_upgrade;
+
+      proxy_hide_header Access-Control-Allow-Origin;
+      add_header Access-Control-Allow-Origin \$public_allow_origin always;
 
       # Development CMS responses carry far bigger headers than nginx's 4k
       # default buffer, and nginx answers 502 "upstream sent too big header"
@@ -198,17 +258,24 @@ generate_nginx_config() {
       proxy_buffers 8 32k;
       proxy_busy_buffers_size 64k;
 
-      proxy_redirect https://\$ddev_host/ https://$public_dns:\$server_port/;
-      proxy_cookie_domain \$ddev_host $public_dns;
+      proxy_cookie_domain $host $public_dns;
 
-      sub_filter_types text/html text/css application/javascript application/json;
+      sub_filter_types text/html text/css text/javascript application/javascript application/json;
       sub_filter_once off;
-      sub_filter https://\$ddev_host https://$public_dns:\$server_port;
-      sub_filter \$ddev_host $public_dns:\$server_port;
-    }
-  }
-}
 EOF
+      # Nginx uses the first matching string at a position: the strings with
+      # an extra port must come before the bare host.
+      for extra in "${extras[@]}"; do
+        printf '      proxy_redirect https://%s:%s/ https://%s:%s/;\n' "$host" "${extra%%$'\t'*}" "$public_dns" "${extra#*$'\t'}"
+        printf '      sub_filter https://%s:%s https://%s:%s;\n' "$host" "${extra%%$'\t'*}" "$public_dns" "${extra#*$'\t'}"
+        printf '      sub_filter %s:%s %s:%s;\n' "$host" "${extra%%$'\t'*}" "$public_dns" "${extra#*$'\t'}"
+      done
+      printf '      proxy_redirect https://%s/ https://%s:%s/;\n' "$host" "$public_dns" "$main_port"
+      printf '      sub_filter https://%s https://%s:%s;\n' "$host" "$public_dns" "$main_port"
+      printf '      sub_filter %s %s:%s;\n' "$host" "$public_dns" "$main_port"
+      printf '    }\n  }\n'
+    done
+    printf '}\n'
   } > "$output"
 }
 
@@ -275,12 +342,16 @@ refresh() {
   exec 9>"$STATE_DIR/refresh.lock"
   flock -n 9 || fail "a refresh is already running"
   docker network inspect "$DOCKER_NETWORK" >/dev/null 2>&1 || fail "Docker network $DOCKER_NETWORK is missing; start a DDEV project first"
-  local active_file="$STATE_DIR/active.tsv" project port
+  local active_file="$STATE_DIR/active.tsv" project port extra
   : > "$active_file"
   while IFS= read -r project; do
     project_is_directly_exposed "$project" && { log "skipped $project: directly exposed on all interfaces"; continue; }
     port=$(ensure_project_port "$project")
     printf '%s\t%s\n' "$project" "$port" >> "$active_file"
+    while IFS= read -r extra; do
+      port=$(ensure_project_port "$project:$extra")
+      printf '%s\t%s\n' "$project:$extra" "$port" >> "$active_file"
+    done < <(project_extra_ports "$project")
   done < <(running_projects)
   sort -u -o "$PORTS_FILE" "$PORTS_FILE"
   apply_proxy "$active_file"
@@ -288,8 +359,8 @@ refresh() {
   {
     printf 'Node DNS: %s\n' "$(node_dns)"
     if [[ -s $active_file ]]; then
-      printf '\n%-28s %-6s %s\n' PROJECT PORT URL
-      sort "$active_file" | awk -F '\t' -v node="$(node_dns)" '{ printf "%-28s %-6s https://%s:%s/\n", $1, $2, node, $2 }'
+      printf '\n%-33s %-6s %s\n' PROJECT PORT URL
+      sort "$active_file" | awk -F '\t' -v node="$(node_dns)" '{ printf "%-33s %-6s https://%s:%s/\n", $1, $2, node, $2 }'
     else
       printf '\nNo running projects are exposed.\n'
     fi

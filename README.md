@@ -80,6 +80,8 @@ The timer runs one minute after boot and every two minutes after that. Run `sudo
 | `/var/lib/ddev-tailnet-proxy/nginx.conf` | Generated Nginx configuration | root, `0600` |
 | `/var/log/ddev-tailnet-proxy` | Reserved service log directory | root, `0750` |
 
+Each extra router port of a project, from `HTTPS_EXPOSE` of its web container, gets its own stable port too: the Mailpit port and the `web_extra_exposed_ports` of `.ddev/config.yaml`, such as a Vite dev server on `5173`. `status` lists them as `project:5173`. Nginx rewrites `project.ddev.site:5173` to the matching public port, sends the DDEV origin upstream so that CORS checks pass, and passes WebSocket upgrades for Vite HMR.
+
 A stopped project keeps its port assignment in `ports.tsv`. Its port is not proxied or served, and `status` does not show it, until the project runs again. Projects that bind their own web container to `0.0.0.0` or `::` are skipped. They already have a direct host exposure and may use incompatible canonical-port settings.
 
 The generated Nginx configuration disables upstream TLS verification because DDEV uses local certificates. The connection remains inside the Docker network. Tailscale terminates HTTPS access for Tailnet peers on each served port.

@@ -12,12 +12,14 @@ Guide for coding agents that work in this repository. Read `README.md` first for
 
 All state is in `/var/lib/ddev-tailnet-proxy` (override with `DDEV_TAILNET_PROXY_STATE_DIR` for tests):
 
-- `ports.tsv`: stable project-to-port assignments. Entries are kept when a project stops, so a project gets the same port when it starts again.
+- `ports.tsv`: stable port assignments. The key is the project name for the main site, or `project:PORT` for an extra router port from `HTTPS_EXPOSE` (Mailpit, `web_extra_exposed_ports`). Entries are kept when a project stops, so a project gets the same port when it starts again.
 - `active.tsv`: running projects of the last refresh. The proxy, the Serve routes and the `status` output come from this file.
 - `served-ports.tsv`: Tailscale Serve ports that this tool owns. Never remove a Serve route that is not in this file.
 - `status`: public summary, readable without root.
 
 ## Rules
+
+- Nginx uses the first `sub_filter` string that matches at a position. Write the strings with an extra port (`host:5173`) before the bare host.
 
 - Keep `set -euo pipefail`. A command that can fail in normal operation needs an explicit `|| true` or a check.
 - The script must pass `shellcheck` with no warnings.
