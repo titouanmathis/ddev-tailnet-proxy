@@ -18,7 +18,7 @@ archive="$archive_dir/$name-$version.tar.gz"
 rm -rf "$release_root"
 mkdir -p "$release_root/bin"
 cp "$root/bin/$name" "$release_root/bin/$name"
-cp "$root/README.md" "$root/LICENSE" "$release_root/"
+cp "$root/README.md" "$root/CHANGELOG.md" "$root/LICENSE" "$release_root/"
 chmod 755 "$release_root/bin/$name"
 tar -C "$archive_dir" -czf "$archive" "$name-$version"
 (

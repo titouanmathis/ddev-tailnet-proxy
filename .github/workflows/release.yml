@@ -2,35 +2,91 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version bump
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # release commit, tag, push and GitHub release
+      pull-requests: read # the pull request of each fragment
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check that the tag matches VERSION
+        with:
+          fetch-depth: 0
+
+      - name: Stop when main has moved on
+        id: guard
         run: |
-          version=$(tr -d '\n' < VERSION)
-          [[ "$GITHUB_REF_NAME" == "v$version" ]] || {
-            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION $version"
-            exit 1
-          }
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: ShellCheck
-        run: shellcheck bin/ddev-tailnet-proxy scripts/release.sh tests/validate.sh
-      - name: Build archive
-        run: scripts/release.sh "$VERSION"
-      - name: Publish release
+          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$(git rev-parse HEAD)" ]]; then
+            echo "::notice::main has moved on since this run started: the run of the newer commit releases."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.guard.outputs.skip != 'true'
+        with:
+          node-version: '24'
+
+      - name: Fold changelog fragments
+        id: changelog
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.version || 'auto' }}
+        run: |
+          npx --yes --prefix "$RUNNER_TEMP" @weareikko/changelog@0.1.3 release \
+            --version "$BUMP" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Update version files
+        if: steps.changelog.outputs.version != ''
+        env:
+          VERSION: ${{ steps.changelog.outputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected version $VERSION"; exit 1; }
+          previous=$(tr -d '\n' < VERSION)
+          printf '%s\n' "$VERSION" > VERSION
+          sed -i "s/${previous//./\\.}/$VERSION/g" README.md
+
+      - name: Check and build
+        if: steps.changelog.outputs.version != ''
+        env:
+          VERSION: ${{ steps.changelog.outputs.version }}
+        run: |
+          shellcheck bin/ddev-tailnet-proxy scripts/release.sh tests/validate.sh
+          scripts/release.sh "$VERSION"
+
+      - name: Commit, tag and publish
+        if: steps.changelog.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.changelog.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --all CHANGELOG.md .changelog VERSION README.md
+          git commit --quiet --message "Release v$VERSION"
+          git tag "v$VERSION"
+          git push --quiet origin HEAD:refs/heads/main "refs/tags/v$VERSION"
+          gh release create "v$VERSION" \
             --verify-tag \
+            --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             "dist/ddev-tailnet-proxy-$VERSION.tar.gz" \
             "dist/ddev-tailnet-proxy-$VERSION.tar.gz.sha256"

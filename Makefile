@@ -12,7 +12,7 @@ release: check
 	rm -rf "$(ROOT)"
 	mkdir -p "$(ROOT)/bin"
 	cp bin/$(NAME) "$(ROOT)/bin/$(NAME)"
-	cp README.md LICENSE "$(ROOT)/"
+	cp README.md CHANGELOG.md LICENSE "$(ROOT)/"
 	chmod 755 "$(ROOT)/bin/$(NAME)"
 	tar -C dist -czf "$(ARCHIVE)" "$(NAME)-$(VERSION)"
 	cd dist && sha256sum "$(NAME)-$(VERSION).tar.gz" > "$(NAME)-$(VERSION).tar.gz.sha256"

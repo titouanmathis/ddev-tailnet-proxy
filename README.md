@@ -86,17 +86,19 @@ The generated Nginx configuration disables upstream TLS verification because DDE
 
 ## Release
 
-GitHub Actions publishes releases. CI runs `tests/validate.sh` and ShellCheck on each pull request and on each push to `main`.
+Releases are automatic. CI runs `tests/validate.sh`, ShellCheck, and a check of the changelog fragments on each pull request.
 
-1. In a pull request, change `VERSION` and the version in this README.
-2. Merge the pull request.
-3. Push a tag that matches `VERSION` on `main`:
+1. A pull request with a change that users can see adds a fragment `.changelog/<slug>.md` (see [`@weareikko/changelog`](https://github.com/weareikko/changelog)). A pull request that changes `bin/` must add one, unless it has the label `no-changelog`:
 
-   ```sh
-   git tag v0.1.6 && git push origin v0.1.6
+   ```markdown
+   ### Fixed
+
+   - `status` shows only the running projects
    ```
 
-The release workflow checks that the tag matches `VERSION`, builds `dist/ddev-tailnet-proxy-0.1.6.tar.gz` and its checksum with `scripts/release.sh`, and publishes a GitHub release with both files.
+2. When the pull request is merged, the release workflow folds the fragments into `CHANGELOG.md` and gets the next version from them. From 1.0.0, `Added` gives a minor version, an entry that starts with `Breaking:` a major version, and other entries a patch version. On 0.x, a breaking entry gives a minor version and all other entries a patch version. It writes the version to `VERSION` and this README, commits `Release vX.Y.Z`, adds the tag `vX.Y.Z`, and publishes a GitHub release with the archive and its checksum.
+
+A merge without fragments releases nothing. To force a bump, run the Release workflow by hand and select `patch`, `minor` or `major`.
 
 To build the archive locally, use standard Linux utilities. No Node.js, npm, or Make is required:
 
