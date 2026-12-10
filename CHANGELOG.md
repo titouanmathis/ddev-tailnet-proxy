@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.8 - 2026-12-10
+
+### Fixed
+
+- Expose the extra router ports of each project, such as a Vite dev server (`web_extra_exposed_ports`) and Mailpit, on their own stable ports. URLs with these ports are rewritten to the matching public port, instead of to `node:port:5173` ([#4])
+- Rewrite `text/javascript` responses, translate CORS origins, and pass WebSocket upgrades, so Vite modules and HMR work through the proxy ([#4])
+
+[#4]: https://github.com/titouanmathis/ddev-tailnet-proxy/pull/4
+
 ## 0.1.7 - 2026-12-10
 
 ### Added

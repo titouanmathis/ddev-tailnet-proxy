@@ -22,7 +22,7 @@ Add this to `mise.toml`:
 
 ```toml
 [tools]
-"github:titouanmathis/ddev-tailnet-proxy" = "0.1.7"
+"github:titouanmathis/ddev-tailnet-proxy" = "0.1.8"
 ```
 
 Then install the system service:
@@ -38,9 +38,9 @@ Mise's GitHub backend finds the executable at `bin/ddev-tailnet-proxy` in the re
 Download the release archive and its checksum from GitHub. Verify it, then put `bin/ddev-tailnet-proxy` on your `PATH`:
 
 ```sh
-sha256sum -c ddev-tailnet-proxy-0.1.7.tar.gz.sha256
-tar -xzf ddev-tailnet-proxy-0.1.7.tar.gz
-sudo install -m 755 ddev-tailnet-proxy-0.1.7/bin/ddev-tailnet-proxy /usr/local/bin/ddev-tailnet-proxy
+sha256sum -c ddev-tailnet-proxy-0.1.8.tar.gz.sha256
+tar -xzf ddev-tailnet-proxy-0.1.8.tar.gz
+sudo install -m 755 ddev-tailnet-proxy-0.1.8/bin/ddev-tailnet-proxy /usr/local/bin/ddev-tailnet-proxy
 sudo ddev-tailnet-proxy service install
 ```
 
@@ -105,7 +105,7 @@ A merge without fragments releases nothing. To force a bump, run the Release wor
 To build the archive locally, use standard Linux utilities. No Node.js, npm, or Make is required:
 
 ```sh
-scripts/release.sh 0.1.7
+scripts/release.sh 0.1.8
 ```
 
 Run the minimal validation:
