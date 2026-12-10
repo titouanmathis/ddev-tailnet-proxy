@@ -86,13 +86,23 @@ The generated Nginx configuration disables upstream TLS verification because DDE
 
 ## Release
 
-No Node.js, npm, or Make is required. Create a GitHub release asset with standard Linux utilities:
+GitHub Actions publishes releases. CI runs `tests/validate.sh` and ShellCheck on each pull request and on each push to `main`.
+
+1. In a pull request, change `VERSION` and the version in this README.
+2. Merge the pull request.
+3. Push a tag that matches `VERSION` on `main`:
+
+   ```sh
+   git tag v0.1.6 && git push origin v0.1.6
+   ```
+
+The release workflow checks that the tag matches `VERSION`, builds `dist/ddev-tailnet-proxy-0.1.6.tar.gz` and its checksum with `scripts/release.sh`, and publishes a GitHub release with both files.
+
+To build the archive locally, use standard Linux utilities. No Node.js, npm, or Make is required:
 
 ```sh
 scripts/release.sh 0.1.6
 ```
-
-This creates `dist/ddev-tailnet-proxy-0.1.6.tar.gz` and a checksum file that verifies when downloaded beside the archive. Upload both files to a GitHub release with the matching tag.
 
 Run the minimal validation:
 
