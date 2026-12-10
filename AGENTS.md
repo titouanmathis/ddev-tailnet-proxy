@@ -40,5 +40,6 @@ When you change runtime behavior and you can use a host with Docker, DDEV and Ta
 
 - Do not push to `main`. Use a branch and a pull request. CI (`.github/workflows/ci.yml`) must pass before merge.
 - Commit messages: imperative subject line in sentence case, no prefix (for example `Show only running projects in status`).
-- A change that users can see bumps `VERSION` (semantic versioning) and the version strings in `README.md` in the same pull request.
-- To release, push the tag `vX.Y.Z` on `main` after the merge. `.github/workflows/release.yml` checks that the tag matches `VERSION`, builds the archive with `scripts/release.sh`, and publishes the GitHub release. Do not upload release assets by hand.
+- A change that users can see adds a changelog fragment `.changelog/<slug>.md`, where `<slug>` is the branch name without its prefix. CI requires one when a pull request changes `bin/`. For a change without user impact (CI, docs, tests), set the label `no-changelog` instead.
+- A fragment holds only `###` sections from Keep a Changelog, in English (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, `Dependencies`), each with `- ` entries. No other heading, and no pull request number: the release adds it. Start an entry with `Breaking:` for a breaking change.
+- Do not edit `VERSION`, `CHANGELOG.md`, or the version strings in `README.md`, and do not push tags. On each merge to `main`, `.github/workflows/release.yml` folds the fragments with `@weareikko/changelog`, computes the version, updates these files, tags `vX.Y.Z`, and publishes the GitHub release with the archive from `scripts/release.sh`.
